@@ -1,5 +1,5 @@
 # Generated from: Assignment_3_script_ver_1.ipynb
-# Converted at: 2026-12-01T13:12:07.651Z
+# Converted at: 2026-12-01T17:11:40.374Z
 # Next step (optional): refactor into modules & generate tests with RunCell
 # Quick start: pip install runcell
 
@@ -1161,22 +1161,6 @@ print(res.to_string())
 # We see that 0m occurs in mainly rural communities. This suggests that 0m is a placeholder and actually is a missing value rather than a true zero m, this is why we convert 0m to nans
 
 
-column_groups = {
-    "target": ["ln(price)"],
-    "location": ["admin1", "admin2", "locality", "subLocality", "postalCode", "marker"],
-    "property_type": ["housingType", "secondaryHousingType", "detachment", "numberOfSides", "isPublicSale"],
-    "size_layout": ["habitableArea", "buildingArea", "terraceArea", "estimatedArea", "estimatedGardenArea",
-                    "numberOfBedrooms", "numberOfBathrooms", "numberOfToilets", "numberOfFloors", "floor"],
-    "age_condition": ["buildYear", "renovationYear", "isNewBuild", "buildingCondition"],
-    "energy": ["energyConsumption", "certificateDate", "eLevel", "kLevel", "heatingType",
-               "hasCentralHeating", "hasSolarBoiler","hasSolarPanels", "hasSingleGlass", "hasDoubleGlass"],
-    "features": ["hasGarden", "hasSwimmingPool"],
-    "neighbourhood": ["distanceToNearestCenter", "busStopDistance", "trainStopDistance",
-                      "schoolDistance", "mScore", "greenCoverage", "floodProneLocation"],
-    "tax_value": ["cadastralIncome"],
-    "listing_timing": ["timeOnTheMarket", "lastListing_year", "lastListing_month"],
-}
-
 # ## Energy variables
 
 
@@ -1312,19 +1296,21 @@ plt.tight_layout(); plt.show()
 
 MAP = {'GAS': 'GAS', 'FUEL_OIL': 'FUEL_OIL', 'ELECTRICAL': 'ELECTRICAL', 'HEAT_PUMP': 'HEAT_PUMP',
        'WOOD_FUEL': 'SOLID_FUEL', 'COAL': 'SOLID_FUEL', 'PELLET_FUEL': 'SOLID_FUEL', '27': 'SOLID_FUEL', '13': 'SOLID_FUEL', '14': 'SOLID_FUEL',
-       'GEO_THERMAL': 'LOW_ENERGY', 'SOLAR': 'LOW_ENERGY', 'CONVECTORS': 'LOW_ENERGY'}
+       'GEO_THERMAL': 'LOW_ENERGY', 'SOLAR': 'LOW_ENERGY', 'CONVECTORS': 'LOW_ENERGY', 'UNKNOWN': 'MISSING_HEAT',
+       'SOLID_FUEL': 'SOLID_FUEL', 'LOW_ENERGY': 'LOW_ENERGY', 'OTHER_HEAT': 'OTHER_HEAT', 'MISSING_HEAT': 'MISSING_HEAT'}
 
 def heat_group(s):
-    g = s.astype(str).map(MAP).fillna('OTHER')
-    return s.astype(str).map(MAP).fillna('OTHER')
+    s = s.astype(object)
+    g = s.astype(str).map(MAP).fillna('OTHER_HEAT')
+    return g.where(s.notna(), 'MISSING_HEAT') # real missing values -> MISSING
 
 for name, d in [('imputed_gla', imputed_gla), ('test_gla', test_gla)]:
-    d = d.copy()
-    d['heat_grp'] = heat_group(d['heatingType'])
+    d['heatingType'] = heat_group(d['heatingType'])       # same column name, changed in place
     d['energy_n'] = pd.to_numeric(d['energyConsumption'], errors='coerce')
     print(f'\n{name}')
-    print(d.groupby('heat_grp')['energy_n'].describe()[['count', '25%', '50%', '75%']].round(0))
-    print('homes per group:'); print(d['heat_grp'].value_counts())
+    print(d.groupby('heatingType')['energy_n'].describe()[['count', '25%', '50%', '75%']].round(0))
+    print('homes per group:'); print(d['heatingType'].value_counts())
+    d.drop(columns='energy_n', inplace=True)
 
 # Level and kLevel: about 96% and 98% missing. eLevel tracks energy almost linearly, so it adds nothing energyConsumption doesn't already give.
 # hasSolarBoiler: about 90% missing.
@@ -1340,22 +1326,6 @@ for name, d in [('imputed_gla', imputed_gla), ('test_gla', test_gla)]:
 # hasSolarPanels: the median is about 270 without panels and about 165 with. This is partly because newer homes have panels. The pivot table printed above the plots shows that.
 # heatingType: heat pump about 160, gas about 230, electrical about 365, fuel oil about 415, wood about 460. The numeric categories 29 and 30 sit near gas, so putting them in OTHER is harmless.
 
-
-column_groups = {
-    "target": ["ln(price)"],
-    "location": ["admin1", "admin2", "locality", "subLocality", "postalCode", "marker"],
-    "property_type": ["housingType", "secondaryHousingType", "detachment", "numberOfSides", "isPublicSale"],
-    "size_layout": ["habitableArea", "buildingArea", "terraceArea", "estimatedArea", "estimatedGardenArea",
-                    "numberOfBedrooms", "numberOfBathrooms", "numberOfToilets", "numberOfFloors", "floor"],
-    "age_condition": ["buildYear", "renovationYear", "isNewBuild", "buildingCondition"],
-    "energy": ["energyConsumption", "certificateDate", "eLevel", "kLevel", "heatingType",
-               "hasCentralHeating", "hasSolarBoiler","hasSolarPanels", "hasSingleGlass", "hasDoubleGlass"],
-    "features": ["hasGarden", "hasSwimmingPool"],
-    "neighbourhood": ["distanceToNearestCenter", "busStopDistance", "trainStopDistance",
-                      "schoolDistance", "mScore", "greenCoverage", "floodProneLocation"],
-    "tax_value": ["cadastralIncome"],
-    "listing_timing": ["timeOnTheMarket", "lastListing_year", "lastListing_month"],
-}
 
 # ## Size - Layout variables
 
@@ -1473,8 +1443,6 @@ for n, d in [('train', imputed_gla), ('test', test_gla)]:
     print('  ', d['detachment'].value_counts().to_dict())
     
 
-imputed_gla['detachment'].unique()
-
 # **Grouping of `secondaryHousingType`**
 # 
 # `secondaryHousingType` has 31 categories, but 89% of the homes sit in just two (HOUSE and APARTMENT), and many categories have fewer than 100 homes. We therefore grouped the categories into nine subtypes, based only on the training data and without using the price. Each subtype belongs to exactly one housing type, except OTHER.
@@ -1488,8 +1456,6 @@ imputed_gla['detachment'].unique()
 # Where the secondary type contradicts the housing type (about 330 homes, 0.07%), the housing type was kept. The living area of those homes matches the housing type, not the secondary type. For the 170 apartments labelled HOUSE the median is 100 m², against 93 m² for normal apartments, and for the 117 houses labelled APARTMENT it is 257 m², against 167 m² for normal houses.
 # 
 # 
-
-
 
 
 # 
@@ -1650,18 +1616,6 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 RUN_HIDE_CHECK = True            # False = skip the hidden-values check (saves a few minutes)
 M_CHAINS, N_ITER = 3, 5
 
-# ================================================================= 0. data preparation (train AND test)
-for d in (imputed_gla, test_gla):
-    d['buildingCondition'] = d['buildingCondition'].astype(object).replace('ISNEWBUILD', 'NEWBUILD')
-
-MAP = {'GAS': 'GAS', 'FUEL_OIL': 'FUEL_OIL', 'ELECTRICAL': 'ELECTRICAL', 'HEAT_PUMP': 'HEAT_PUMP',
-       'WOOD_FUEL': 'SOLID_FUEL', 'COAL': 'SOLID_FUEL', 'PELLET_FUEL': 'SOLID_FUEL', '27': 'SOLID_FUEL', '13': 'SOLID_FUEL', '14': 'SOLID_FUEL',
-       'GEO_THERMAL': 'LOW_ENERGY', 'SOLAR': 'LOW_ENERGY', 'CONVECTORS': 'LOW_ENERGY'}
-def heat_group(s):
-    return s.astype(str).map(MAP).fillna('OTHER_HEAT')           # missing inside OTHER_HEAT ('OTHER' is reserved below)
-
-for d in (imputed_gla, test_gla):
-    d['heat_grp'] = heat_group(d['heatingType'])
 
 YEARS = ['<1980', '1980-1999', '2000-2011', '2012+']
 
@@ -1991,7 +1945,7 @@ class MiceGM(MicePMM):
     TIERS = [['cond', 'type', 'year', 'heat'], ['cond', 'type', 'year'], ['cond', 'type'], ['year', 'type'], ['type']]
 
     def __init__(self, *a, energy='energyConsumption', cond='buildingCondition', year='buildYear',
-                 type_col='housingType', heat_col='heat_grp', min_group=50, **k):
+                 type_col='housingType', heat_col='heatingType', min_group=50, **k):
         super().__init__(*a, **k)
         self.energy, self.cond, self.year, self.type_col, self.heat_col, self.min_group = energy, cond, year, type_col, heat_col, min_group
 
@@ -2050,20 +2004,19 @@ RULES = [
          allow=['<1980', '1980-1999', '2000-2011'], name='TO_REBUILD -> year <2012'),
     Rule('buildYear', when=lambda d: d['renovationYear'].notna(), at_most=lambda d: bucket(d['renovationYear']),
          name='renovation -> build year not later'),
-    Rule('buildingCondition', when=lambda d: d['buildYear'].notna() & (d['buildYear'] != '2012+'), allow=NOT_NEW, name='year before 2012 -> not NEWBUILD'),
     Rule('buildingCondition', when=lambda d: d['renovationYear'].notna(), allow=NOT_NEW, name='renovated -> not NEWBUILD'),
 ]
 
 TARGETS = [Target('buildYear', 'ordinal', YEARS),
            Target('buildingCondition', 'nominal', COND_LEVELS),
            Target('energyConsumption', 'numeric')]
-WANT = ['housingType', 'hasSolarPanels', 'heat_grp', 'renovationYear', 'isNewBuild',
+WANT = ['housingType', 'hasSolarPanels', 'heatingType', 'renovationYear', 'isNewBuild',
         'habitableArea', 'locality', 'hasDoubleGlass', 'detachment', 'numberOfBedrooms', 'hasGarden']
 PREDICTORS = [c for c in WANT if c in imputed_gla.columns and c in test_gla.columns]
 print('predictors:', PREDICTORS)
 
 def build(m=M_CHAINS, n_iter=N_ITER, seed=0):
-    return MiceGM(TARGETS, PREDICTORS, rules=RULES, categorical=['housingType', 'heat_grp', 'locality'],
+    return MiceGM(TARGETS, PREDICTORS, rules=RULES, categorical=['housingType', 'heatingType', 'locality'],
                   m=m, n_iter=n_iter, max_fit_rows=60_000, seed=seed)
 
 # ================================================================= 4. checks
@@ -2113,6 +2066,33 @@ for n, d in [('train', imputed_tri), ('test', test_tri)]:
           '| bedrooms 0 outside APT_SMALL:', int(((d['numberOfBedrooms'] == 0) & (d['secondaryHousingType'].astype(object) != 'APT_SMALL')).sum()))
 
  #================================================================= 6. imputation 2: habitableArea, numberOfBedrooms, numberOfBathrooms
+COUNTS = ['numberOfBedrooms', 'numberOfBathrooms']
+TARGETS2 = [Target('habitableArea', 'numeric'), Target('numberOfBedrooms', 'numeric'), Target('numberOfBathrooms', 'numeric')]
+T_COLS = [t.col for t in TARGETS2]
+
+SIZE = ["habitableArea", "buildingArea", "terraceArea", "estimatedArea", "estimatedGardenArea",
+        "numberOfBedrooms", "numberOfBathrooms", "numberOfToilets", "numberOfFloors", "floor"]
+CATS = ['housingType', 'secondaryHousingType']
+PRED2 = [c for c in SIZE if c not in T_COLS] + CATS             # the targets are NOT listed: they enter through _Xt
+
+class MiceLay(MicePMM):
+    def _frame(self, d, state, mis, flags=True):
+        return super()._frame(d, state, mis, False)             # no *_imputed columns
+    def pool(self, frames):
+        out = super().pool(frames)                              # numeric targets = mean of the chains
+        for c in COUNTS:
+            out[c] = out[c].round().astype('Int64')             # back to whole numbers
+        return out
+
+imp2 = MiceLay(TARGETS2, PRED2, categorical=CATS, m=M_CHAINS, n_iter=N_ITER, max_fit_rows=60_000, seed=0)
+imputed_lay = imp2.pool(imp2.fit_transform(imputed_tri))        # fit on train only
+test_lay = imp2.pool(imp2.transform(test_tri))                  # test only transformed
+
+for n, before, after in [('train', imputed_tri, imputed_lay), ('test', test_tri, test_lay)]:
+    print(n, 'missing before:', before[T_COLS].isna().sum().to_dict(), '| after:', after[T_COLS].isna().sum().to_dict(),
+          '| flag columns:', [c for c in after.columns if c.endswith('_imputed')])
+print(imputed_lay[T_COLS].astype(float).describe().round(1).to_string())
+
 S = 'secondaryHousingType'
 BINS = [0, 40, 60, 80, 100, 130, 170, 250, 1e9]
 ORDER = ['habitableArea', 'numberOfBedrooms', 'numberOfBathrooms']
@@ -2169,25 +2149,23 @@ print(imputed_lay[COUNTS].dtypes.to_dict(), test_lay[COUNTS].dtypes.to_dict())
 print('non-integer:', {c: int((imputed_lay[c].astype(float) % 1 != 0).sum()) for c in COUNTS},
       '| test:', {c: int((test_lay[c].astype(float) % 1 != 0).sum()) for c in COUNTS})
 
-imputed_lay.columns
-
 col_to_delete = ['terraceArea', 'buildingArea', 'estimatedArea','isNewBuild','renovationYear',"certificateDate", "eLevel", "kLevel",
-          "hasCentralHeating", "hasSolarBoiler", "hasSingleGlass", "hasDoubleGlass",'heatingType','numberOfToilets', 'numberOfFloors', 'floor', 'distanceToNearestCenter',
+          "hasCentralHeating", "hasSolarBoiler", "hasSingleGlass", "hasDoubleGlass",'numberOfToilets', 'numberOfFloors', 'floor', 'distanceToNearestCenter',
        'busStopDistance','hasSingleGlass', 'hasDoubleGlass', 'hasSolarPanels',
        'hasCentralHeating', 'hasSolarBoiler', 'marker' ]
 
-imputed_lay = imputed_tri.drop(columns=col_to_delete,axis=1)
-test_lay= test_tri.drop(columns=col_to_delete,axis=1)
+imputed_lay = imputed_lay.drop(columns=col_to_delete,axis=1)
+test_lay= test_lay.drop(columns=col_to_delete,axis=1)
+
 imputed_gla = imputed_gla.drop(columns=col_to_delete,axis=1)
 test_gla = test_gla.drop(columns=col_to_delete,axis=1)
 
+col_to_delete = ['timeOnTheMarket']
+imputed_lay = imputed_lay.drop(columns=col_to_delete,axis=1)
+test_lay= test_lay.drop(columns=col_to_delete,axis=1)
 
-for d in (imputed_lay, test_lay):
-    d.drop(columns='heatingType', inplace=True, errors='ignore')    # the raw codes are replaced by the grouped ones
-    d.rename(columns={'heat_grp': 'heatingType'}, inplace=True)
-
-print(imputed_lay['heatingType'].value_counts().to_string())
-print('test only:', sorted(set(test_lay['heatingType']) - set(imputed_lay['heatingType'])))
+imputed_gla = imputed_gla.drop(columns=col_to_delete,axis=1)
+test_gla = test_gla.drop(columns=col_to_delete,axis=1)
 
 # # 8. split imputed data (real training data and imputed data)
 
@@ -2209,9 +2187,343 @@ print(f"Not used (last listing before 2023):       {(~is_train & ~is_test).sum()
 
 
 
+# import gc, re
+# 
+# target = "ln(price)"
+# # backup on disk, and the building-level columns kept for the CV folds later
+# train_data.to_pickle('train_data.pkl'); test_data.to_pickle('test_data.pkl')
+# 
+# # delete everything big that we no longer need
+# keep = {'train_data', 'test_data'}
+# for name, obj in list(globals().items()):
+#     if name in keep or name.startswith('__'): continue
+#     if isinstance(obj, (pd.DataFrame, pd.Series, np.ndarray)) or re.fullmatch(r'_\d+', name):
+#         del globals()[name]
+# try: Out.clear()                                               # notebook output cache also holds references
+# except NameError: pass
+# gc.collect()
+# 
+# try:
+#     import psutil, os; print(f'memory in use: {psutil.Process(os.getpid()).memory_info().rss / 1e9:.1f} GB')
+# except ImportError: pass
+# print('kept:', sorted(k for k in keep if k in globals()))
+
+
+from sklearn.impute import SimpleImputer
+
+target = "ln(price)"
+GARDEN_APT_ZERO = True      # apartments without garden area -> 0 (houses keep the median); set False for plain median
+
+# --- copies for the elastic net, starting again from train_data / test_data ---
+training_data_en, test_data_en = train_data.copy(), test_data.copy()
+
+category_definitions = {
+    "numberOfBedrooms":  {"bins": [-np.inf, 1, 2, 3, np.inf], "labels": ["1", "2", "3", "3+"]},
+    "numberOfBathrooms": {"bins": [-np.inf, 1, 2, np.inf],    "labels": ["1", "2", "2+"]},
+}
+for df in [training_data_en, test_data_en]:
+    for var, definition in category_definitions.items():
+        if pd.api.types.is_numeric_dtype(df[var]):                         # only cut columns that are still numbers
+            df[var] = pd.cut(df[var].astype(float), bins=definition["bins"], labels=definition["labels"]).astype(str)
+
+numeric_vars = [var for var in training_data_en.select_dtypes(include="number").columns
+                if var != target]
+categorical_vars = [var for var in training_data_en.columns
+                    if var not in numeric_vars + [target]]
+
+def to_object(df):
+    return df.astype(object).where(df.notna(), np.nan)
+
+numeric_imputer = SimpleImputer(strategy="median").set_output(transform="pandas")
+categorical_imputer = SimpleImputer(strategy="most_frequent").set_output(transform="pandas")
+
+# Fit on the training data only (this determines the medians and modes) ...
+numeric_imputer.fit(training_data_en[numeric_vars].astype(float))
+categorical_imputer.fit(to_object(training_data_en[categorical_vars]))
+
+was_missing_train = training_data_en.isna().sum()
+was_missing_test = test_data_en.isna().sum()
+
+# ... and transform both the training and the test data
+for df in [training_data_en, test_data_en]:
+    if GARDEN_APT_ZERO:     # after the fit, so the median still comes from the observed values only
+        df.loc[df["housingType"].astype(str).eq("APARTMENT") & df["estimatedGardenArea"].isna(), "estimatedGardenArea"] = 0
+    imputed_numeric = numeric_imputer.transform(df[numeric_vars].astype(float))
+    imputed_categorical = categorical_imputer.transform(to_object(df[categorical_vars]))
+    for var in numeric_vars:
+        df[var] = imputed_numeric[var].astype("Float64")
+    for var in categorical_vars:
+        if isinstance(df[var].dtype, pd.CategoricalDtype):
+            df[var] = pd.Categorical(imputed_categorical[var],
+                                     categories=df[var].cat.categories,
+                                     ordered=df[var].cat.ordered)
+        else:
+            df[var] = imputed_categorical[var].astype(df[var].dtype)
+
+fill_values = pd.concat([
+    pd.Series(numeric_imputer.statistics_, index=numeric_vars),
+    pd.Series(categorical_imputer.statistics_, index=categorical_vars),
+])
+overview = pd.DataFrame({
+    "imputed (training)": was_missing_train,
+    "imputed (test)": was_missing_test,
+    "value filled in": fill_values,
+}).reindex(training_data_en.columns)  # same order as in the dataset
+overview = overview[overview[["imputed (training)", "imputed (test)"]].sum(axis=1) > 0]
+
+print("\n" + "=" * 70)
+print("SIMPLE IMPUTER: NUMBER OF IMPUTED VALUES AND VALUE FILLED IN")
+print("=" * 70)
+print(overview.to_string())
+
+print("\n" + "=" * 70)
+print("MISSING VALUES AFTER IMPUTATION")
+print("=" * 70)
+print(f"Training data: {training_data_en.isna().sum().sum()}")
+print(f"Test data:     {test_data_en.isna().sum().sum()}")
+print(f"Rows  training: {len(training_data_en)} | test: {len(test_data_en)}   (expected 174,940 / 46,273)")
+
+
+y_train_en = training_data_en[target].astype(float)
+y_test_en = test_data_en[target].astype(float)
+X_train_en = training_data_en.drop(columns=[target])
+X_test_en = test_data_en.drop(columns=[target])
+
+
+
+from sklearn.preprocessing import OneHotEncoder
+
+y_train_en = training_data_en[target].astype(float)
+y_test_en = test_data_en[target].astype(float)
+X_train_en = training_data_en.drop(columns=[target])
+X_test_en = test_data_en.drop(columns=[target])
+
+# Booleans are already "dummies", so we simply convert True/False into 1/0
+bool_features = X_train_en.select_dtypes(include="boolean").columns.tolist()
+for X in [X_train_en, X_test_en]:
+    X[bool_features] = X[bool_features].astype(int)
+
+numeric_features = X_train_en.select_dtypes(include="number").columns.tolist()
+numeric_features = [var for var in numeric_features if var not in bool_features]
+categorical_features = [var for var in X_train_en.columns
+                        if var not in numeric_features + bool_features]
+
+one_hot_encoder = OneHotEncoder(drop="first", handle_unknown="ignore",
+                                sparse_output=False).set_output(transform="pandas")
+one_hot_encoder.fit(X_train_en[categorical_features].astype(str))
+
+X_train_en = pd.concat([X_train_en[numeric_features + bool_features].astype(float),
+                        one_hot_encoder.transform(X_train_en[categorical_features].astype(str))],
+                       axis=1)
+X_test_en = pd.concat([X_test_en[numeric_features + bool_features].astype(float),
+                       one_hot_encoder.transform(X_test_en[categorical_features].astype(str))],
+                      axis=1)
+
+print(f"Total number of features: {X_train_en.shape[1]}   (should be about 440)")
+print("text columns left:", X_train_en.select_dtypes(exclude="number").columns.tolist())
+
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LinearRegression
+from sklearn.model_selection import KFold
+
+RUN_TEST = False                       # True once, at the very end, for the single test evaluation
+
+LOG = ["habitableArea", "cadastralIncome"]
+E_COL, D_COLS = "energyConsumption", ["trainStopDistance", "schoolDistance"]
+E_BRU, E_OTHER = [0, 45, 95, 150, 210, 275, 345], [0, 100, 200, 300, 400, 500]   # Brussels / everyone else
+D_EDGES = [0, 100, 250, 500, 1000, 1500, 2000]
+
+X_tr, X_te = X_train_en.copy(), X_test_en.copy()                  # X_train_en / X_test_en stay untouched
+for X in (X_tr, X_te):
+    for c in LOG: X[c] = np.log1p(X[c])
+
+is_brussels = lambda d: d["admin1"].astype(str).str.contains("Région de Bruxelles-Capitale", case=False).to_numpy(float)
+b_tr, b_te = is_brussels(training_data_en), is_brussels(test_data_en)
+
+# ---- buckets (energy: own edges in Brussels; distances: same for everyone; lowest bucket = reference) ----
+def bins(x, edges, name, idx):
+    M = np.eye(len(edges))[np.digitize(x, edges[1:])][:, 1:]
+    return pd.DataFrame(M, index=idx, columns=[f"{name}_{i}" for i in range(1, len(edges))])
+def bucket_block(X, b):
+    e = X[E_COL].to_numpy(float)
+    parts = [bins(e, E_OTHER, "energy_other", X.index).mul(1 - b, axis=0), bins(e, E_BRU, "energy_bxl", X.index).mul(b, axis=0)]
+    parts += [bins(X[c].to_numpy(float), D_EDGES, c, X.index) for c in D_COLS]
+    return pd.concat(parts, axis=1)
+
+# ---- interactions: area x type, Brussels x area, buildYear x type ----
+types = sorted(training_data_en["secondaryHousingType"].astype(str).unique())
+years = sorted(training_data_en["buildYear"].astype(str).unique())
+def dummies(d, col, levels):
+    M = pd.get_dummies(pd.Categorical(d[col].astype(str), categories=levels)).astype(float).to_numpy()
+    return pd.DataFrame(M, index=d.index, columns=levels)
+def inter(X, d, b):
+    area = X["habitableArea"].to_numpy(float)
+    Dt, Dy = dummies(d, "secondaryHousingType", types), dummies(d, "buildYear", years)
+    area_type = Dt.mul(area, axis=0).add_prefix("area*")
+    brus_area = pd.DataFrame({"brussels*area": b * area}, index=X.index)
+    year_type = pd.concat([(Dy[y] * Dt[t]).rename(f"{y}*{t}") for y in years for t in types], axis=1)
+    return area_type, brus_area, year_type
+
+B_tr, B_te = bucket_block(X_tr, b_tr), bucket_block(X_te, b_te)
+(A1_tr, A2_tr, A3_tr), (A1_te, A2_te, A3_te) = inter(X_tr, training_data_en, b_tr), inter(X_te, test_data_en, b_te)
+for name, tr_, te_ in [("A1", A1_tr, A1_te), ("A2", A2_tr, A2_te)]:           # scale the two area blocks, fitted on train
+    s = StandardScaler().fit(tr_); tr_[:] = s.transform(tr_); te_[:] = s.transform(te_)
+
+X_tr = X_tr.drop(columns=[E_COL] + D_COLS); X_te = X_te.drop(columns=[E_COL] + D_COLS)
+X_train_final = pd.concat([X_tr, B_tr, A1_tr, A2_tr, A3_tr], axis=1)
+X_test_final  = pd.concat([X_te, B_te, A1_te, A2_te, A3_te], axis=1)
+const = X_train_final.columns[X_train_final.std() == 0]                         # columns that never vary in train
+X_train_final, X_test_final = X_train_final.drop(columns=const), X_test_final.drop(columns=const)
+X_test_final = X_test_final[X_train_final.columns]
+cols_to_scale = [c for c in numeric_features if c not in [E_COL] + D_COLS]      # for the elastic net later
+print("final matrix  train:", X_train_final.shape, "| test:", X_test_final.shape, "| dropped constant columns:", len(const))
+print("numeric columns to standardise in the elastic net:", cols_to_scale)
+
+# ---- OLS: CV on train ----
+Xa, Xb = X_train_final.to_numpy(np.float32), X_test_final.to_numpy(np.float32)
+ya, yb = y_train_en.to_numpy(), y_test_en.to_numpy()
+lo, hi = ya.min(), ya.max()
+mape_of = lambda p, y: np.abs(np.exp(np.clip(p, lo, hi)) - np.exp(y)) / np.exp(y) * 100
+def cv_ols(X, y, seed):
+    return np.mean([mape_of(LinearRegression().fit(X[a], y[a]).predict(X[b]), y[b]).mean()
+                    for a, b in KFold(5, shuffle=True, random_state=seed).split(X)])
+print(f"OLS CV MAPE  seed 1: {cv_ols(Xa, ya, 1):.3f}   seed 2: {cv_ols(Xa, ya, 2):.3f}")
+
+if RUN_TEST:                                                                    # the single test evaluation
+    ols = LinearRegression().fit(Xa, ya)
+    for name, X, y in [("train", Xa, ya), ("test", Xb, yb)]:
+        ape = mape_of(ols.predict(X), y); print(f"{name:6s} MAPE {ape.mean():.3f}   median APE {np.median(ape):.3f}   n = {len(y):,}")
+
+from sklearn.preprocessing import RobustScaler
+
+scale_cols = [c for c in cols_to_scale + list(A1_tr.columns) + list(A2_tr.columns) if c in X_train_final.columns]
+robust_scaler = RobustScaler().fit(X_train_final[scale_cols])      # fitted on train only
+
+X_train_s, X_test_s = X_train_final.copy(), X_test_final.copy()
+X_train_s[scale_cols] = robust_scaler.transform(X_train_final[scale_cols])
+X_test_s[scale_cols]  = robust_scaler.transform(X_test_final[scale_cols])
+print('columns scaled:', len(scale_cols), '| train:', X_train_s.shape, '| test:', X_test_s.shape)
+
+import time, warnings
+from sklearn.linear_model import enet_path
+from sklearn.model_selection import KFold
+
+N_SAMPLE, N_FOLDS = 50_000, 5                          # lower N_SAMPLE if the first l1_ratio takes more than ~100 s
+ALPHAS = [1e-2, 3e-3, 1e-3, 3e-4, 1e-4, 3e-5, 1e-5]    # descending = warm start along the path
+L1S = [0.1, 0.5, 0.9]
+
+Xall, yall = X_train_s.to_numpy(np.float32), y_train_en.to_numpy()
+lo, hi = yall.min(), yall.max()
+idx = np.random.RandomState(0).choice(len(yall), N_SAMPLE, replace=False)
+Xs_, ys_ = Xall[idx], yall[idx]
+
+oof = {l1: np.zeros((N_SAMPLE, len(ALPHAS))) for l1 in L1S}     # out-of-fold predictions per alpha
+nonzero = {}
+t0 = time.time()
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore")                              # loose tolerance -> convergence warnings are expected here
+    for l1 in L1S:
+        for a, b in KFold(N_FOLDS, shuffle=True, random_state=1).split(Xs_):
+            xm, ym = Xs_[a].mean(0), ys_[a].mean()
+            _, coefs, _ = enet_path(np.asfortranarray(Xs_[a] - xm), ys_[a] - ym, l1_ratio=l1,
+                                    alphas=ALPHAS, max_iter=2000, tol=1e-3)
+            oof[l1][b] = (Xs_[b] - xm) @ coefs + ym
+        nonzero[l1] = (coefs != 0).sum(axis=0)                  # non-zero coefficients (last fold)
+        print(f"l1_ratio {l1} done, {time.time() - t0:.0f} s elapsed")
+
+def mape(P, y):                                                 # P: (n, n_alphas) predictions on the log scale
+    y = np.exp(y)[:, None]
+    return np.mean(np.abs(np.exp(np.clip(P, lo, hi)) - y) / y, axis=0) * 100
+
+table = pd.DataFrame({l1: mape(oof[l1], ys_) for l1 in L1S}, index=[f"{a:.0e}" for a in ALPHAS])
+table.columns = [f"l1={l1}" for l1 in L1S]
+print("\nCV MAPE (sample, 5-fold):"); print(table.round(3).to_string())
+print("\nnon-zero coefficients:", {l1: nonzero[l1].tolist() for l1 in L1S})
+
+# the best pair, and what a shrink factor on the predictions would add (chosen on out-of-fold predictions)
+j = np.unravel_index(table.to_numpy().argmin(), table.shape)
+best_alpha, best_l1 = ALPHAS[j[0]], L1S[j[1]]
+Pbest = oof[best_l1][:, j[0]]
+print(f"\nbest: alpha {best_alpha:.0e}, l1_ratio {best_l1}, MAPE {table.iloc[j]:.3f}")
+for c in [0.94, 0.96, 0.98, 1.00, 1.02]:
+    y_ = np.exp(ys_); p_ = np.exp(np.clip(Pbest, lo, hi)) * c
+    print(f"  prediction x {c:.2f}: MAPE {np.mean(np.abs(p_ - y_) / y_) * 100:.3f}")
+
+import time, warnings
+from sklearn.linear_model import enet_path, ElasticNet
+from sklearn.model_selection import KFold
+
+RUN_TEST = False                                              # True once, at the very end
+ALPHAS = [3e-4, 1e-4, 5e-5, 3e-5, 1e-5, 3e-6, 1e-6]           # descending = warm start
+L1S = [0.05, 0.1, 0.2, 0.4]
+
+Xall, yall = X_train_s.to_numpy(np.float32), y_train_en.to_numpy()
+lo, hi = yall.min(), yall.max()
+oof = {l1: np.zeros((len(yall), len(ALPHAS))) for l1 in L1S}
+t0 = time.time()
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore")
+    for l1 in L1S:
+        for a, b in KFold(5, shuffle=True, random_state=1).split(Xall):
+            xm, ym = Xall[a].mean(0), yall[a].mean()
+            _, coefs, _ = enet_path(np.asfortranarray(Xall[a] - xm), yall[a] - ym, l1_ratio=l1,
+                                    alphas=ALPHAS, max_iter=5000, tol=1e-4)
+            oof[l1][b] = (Xall[b] - xm) @ coefs + ym
+        print(f"l1_ratio {l1} done, {time.time() - t0:.0f} s elapsed")
+
+yl = np.exp(yall)[:, None]
+mape = lambda P, c=1.0: np.mean(np.abs(np.exp(np.clip(P, lo, hi)) * c - yl) / yl, axis=0) * 100
+table = pd.DataFrame({f"l1={l1}": mape(oof[l1]) for l1 in L1S}, index=[f"{a:.0e}" for a in ALPHAS])
+print("\nCV MAPE (full train, 5-fold, no shrink):"); print(table.round(3).to_string())
+
+j = np.unravel_index(table.to_numpy().argmin(), table.shape)
+best_alpha, best_l1 = ALPHAS[j[0]], L1S[j[1]]
+Pbest = oof[best_l1][:, [j[0]]]
+cs = np.arange(0.93, 1.0001, 0.005)
+cs_mape = np.array([mape(Pbest, c)[0] for c in cs])
+best_c = cs[cs_mape.argmin()]
+print(f"\nbest: alpha {best_alpha:.0e}, l1_ratio {best_l1}: {table.iloc[j]:.3f}  ->  with shrink factor {best_c:.3f}: {cs_mape.min():.3f}")
+
+if RUN_TEST:                                                   # the single test evaluation
+    m = ElasticNet(alpha=best_alpha, l1_ratio=best_l1, max_iter=20000, tol=1e-6).fit(Xall, yall)
+    yt = np.exp(y_test_en.to_numpy())
+    for name, c in [("no shrink", 1.0), (f"shrink {best_c:.3f}", best_c)]:
+        p = np.exp(np.clip(m.predict(X_test_s.to_numpy(np.float32)), lo, hi)) * c
+        ape = np.abs(p - yt) / yt * 100
+        print(f"test {name:14s} MAPE {ape.mean():.3f}   median APE {np.median(ape):.3f}")
+
+# Flat plateau: the CV table is flat from alpha 3e-5 down to 1e-6, at 16.451 ± 0.002. Wherever the solver stops on that plateau, the predictions are almost the same.
+# Slow convergence: at alpha 1e-5 the penalty is tiny, and the many correlated dummies and interactions make coordinate descent crawl. Slow convergence is a sign of a near-flat problem, not of a big remaining error.
+# OLS agreement: OLS, which has no iterations at all, gives 15.653 against 15.643 for the elastic net. A mismatch from non-convergence would show up there as a larger gap.
+
+
+import warnings
+from sklearn.linear_model import ElasticNet, LinearRegression
+
+Xtr, ytr = X_train_s.to_numpy(np.float32), y_train_en.to_numpy()
+Xte, yte = X_test_s.to_numpy(np.float32), y_test_en.to_numpy()
+lo, hi = ytr.min(), ytr.max()
+y_true = np.exp(yte)
+print(f"final model: alpha {best_alpha:.0e}, l1_ratio {best_l1}, shrink factor {best_c:.3f}  (all chosen by CV on train)")
+
+def report(name, model, c=1.0):
+    p = np.exp(np.clip(model.predict(Xte), lo, hi)) * c
+    ape = np.abs(p - y_true) / y_true * 100
+    print(f"{name:34s} test MAPE {ape.mean():.3f}   median APE {np.median(ape):.3f}   n = {len(y_true):,}")
+
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore")
+    en = ElasticNet(alpha=best_alpha, l1_ratio=best_l1, max_iter=20000, tol=1e-6).fit(Xtr, ytr)
+print("non-zero coefficients:", int((en.coef_ != 0).sum()), "of", Xtr.shape[1], "| iterations:", en.n_iter_)
+report("elastic net", en)
+report(f"elastic net x {best_c:.3f}  (FINAL)", en, best_c)
+
+ols = LinearRegression().fit(Xtr, ytr)                              # for the report only
+report("OLS, for comparison", ols)
+report(f"OLS x {best_c:.3f}, for comparison", ols, best_c)
+
 # We found: Brussels admin1 is very important x habitable Area
 # Habitable area and cadastralIncome need to be in log$
 # habitable area x housingType are important
 # 
 # garden x type + Brussels x area + buildYr x type  + BrusselsxType      
-#
